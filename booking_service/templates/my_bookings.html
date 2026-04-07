@@ -1,0 +1,43 @@
+{% extends 'base.html' %}
+{% block content %}
+<h1>Мои бронирования</h1>
+<table class="table table-bordered" id="bookingsTable">
+    <thead><tr><th>Номер</th><th>Даты</th><th>Цена</th><th>Действие</th></tr></thead>
+    <tbody></tbody>
+</table>
+<script>
+    const token = localStorage.getItem('access_token');
+    if (!token) window.location.href = '/login/';
+
+    async function loadBookings() {
+        const res = await fetch('/project/bookings/', {
+            headers: {'Authorization': `Bearer ${token}`}
+        });
+        const bookings = await res.json();
+        const tbody = document.querySelector('#bookingsTable tbody');
+        tbody.innerHTML = '';
+        for (let b of bookings) {
+            const row = tbody.insertRow();
+            row.insertCell(0).innerText = b.room_name;
+            row.insertCell(1).innerText = `${b.start_date} — ${b.end_date}`;
+            row.insertCell(2).innerText = b.total_price + ' руб.';
+            const cancelCell = row.insertCell(3);
+            const cancelBtn = document.createElement('button');
+            cancelBtn.innerText = 'Отменить';
+            cancelBtn.className = 'btn btn-danger btn-sm';
+            cancelBtn.onclick = async () => {
+                if (confirm('Отменить бронь?')) {
+                    const delRes = await fetch(`/project/bookings/${b.id}/`, {
+                        method: 'DELETE',
+                        headers: {'Authorization': `Bearer ${token}`}
+                    });
+                    if (delRes.ok) loadBookings();
+                    else alert('Ошибка отмены');
+                }
+            };
+            cancelCell.appendChild(cancelBtn);
+        }
+    }
+    loadBookings();
+</script>
+{% endblock %}

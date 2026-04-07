@@ -1,0 +1,116 @@
+{% extends 'base.html' %}
+{% block content %}
+<div class="d-flex justify-content-between align-items-center mb-3">
+    <h1>Номера</h1>
+    <div id="adminControls" style="display:none;">
+        <button class="btn btn-primary" data-bs-toggle="modal" data-bs-target="#addRoomModal">+ Добавить номер</button>
+    </div>
+</div>
+
+<div id="roomsList" class="row"></div>
+
+<!-- Модальное окно для добавления номера -->
+<div class="modal fade" id="addRoomModal" tabindex="-1">
+    <div class="modal-dialog">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title">Добавить номер</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body">
+                <form id="addRoomForm">
+                    <div class="mb-3">
+                        <label>Название номера</label>
+                        <input type="text" id="roomName" class="form-control" required>
+                    </div>
+                    <div class="mb-3">
+                        <label>Описание</label>
+                        <textarea id="roomDescription" class="form-control" rows="3" required></textarea>
+                    </div>
+                    <div class="mb-3">
+                        <label>Цена за сутки (руб.)</label>
+                        <input type="number" id="roomPrice" class="form-control" step="0.01" required>
+                    </div>
+                    <div id="addRoomError" class="text-danger mb-2"></div>
+                    <button type="submit" class="btn btn-success">Создать</button>
+                </form>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+    const token = localStorage.getItem('access_token');
+    const isAdmin = localStorage.getItem('is_admin') === 'true';
+
+    // Показать кнопку добавления для админа
+    if (isAdmin) {
+        document.getElementById('adminControls').style.display = 'block';
+    }
+
+    async function loadRooms() {
+        const res = await fetch('/project/rooms/');
+        const rooms = await res.json();
+        const container = document.getElementById('roomsList');
+        container.innerHTML = '';
+        rooms.forEach(room => {
+            const col = document.createElement('div');
+            col.className = 'col-md-4 mb-3';
+            col.innerHTML = `
+                <div class="card">
+                    <div class="card-body">
+                        <h5 class="card-title"><a href="/rooms/${room.id}/">${escapeHtml(room.name)}</a></h5>
+                        <p class="card-text">${escapeHtml(room.description.substring(0, 100))}</p>
+                        <p class="card-text"><strong>${room.price_per_night} руб./сутки</strong></p>
+                    </div>
+                </div>
+            `;
+            container.appendChild(col);
+        });
+    }
+
+    function escapeHtml(str) {
+        if (!str) return '';
+        return str.replace(/[&<>]/g, function(m) {
+            if (m === '&') return '&amp;';
+            if (m === '<') return '&lt;';
+            if (m === '>') return '&gt;';
+            return m;
+        });
+    }
+
+    // Обработка добавления номера
+    document.getElementById('addRoomForm').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const name = document.getElementById('roomName').value;
+        const description = document.getElementById('roomDescription').value;
+        const price = document.getElementById('roomPrice').value;
+        const errorDiv = document.getElementById('addRoomError');
+
+        try {
+            const res = await fetch('/project/rooms/', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'Authorization': `Bearer ${token}`
+                },
+                body: JSON.stringify({name, description, price_per_night: price})
+            });
+            if (res.ok) {
+                // Закрыть модалку и обновить список
+                const modal = bootstrap.Modal.getInstance(document.getElementById('addRoomModal'));
+                modal.hide();
+                document.getElementById('addRoomForm').reset();
+                loadRooms();
+            } else {
+                const err = await res.json();
+                errorDiv.innerText = JSON.stringify(err);
+            }
+        } catch (err) {
+            errorDiv.innerText = 'Ошибка соединения';
+        }
+    });
+
+    loadRooms();
+</script>
+{% endblock %}

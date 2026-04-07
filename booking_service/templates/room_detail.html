@@ -1,0 +1,166 @@
+{% extends 'base.html' %}
+{% block content %}
+<div id="roomDetail"></div>
+
+<div id="bookingForm" style="display:none;" class="mt-4">
+    <h3>Забронировать</h3>
+    <form id="bookingFormElem">
+        <div class="mb-3"><label>Дата заезда</label><input type="date" id="start_date" class="form-control" required></div>
+        <div class="mb-3"><label>Дата выезда</label><input type="date" id="end_date" class="form-control" required></div>
+        <div class="mb-3"><label>Цена (расчётная)</label><input type="text" id="price_preview" class="form-control" readonly></div>
+        <button type="submit" class="btn btn-success">Забронировать</button>
+        <div id="bookError" class="text-danger mt-2"></div>
+    </form>
+</div>
+
+<!-- Блок для админа: редактирование и удаление -->
+<div id="adminRoomActions" style="display:none;" class="mt-3">
+    <button class="btn btn-warning me-2" data-bs-toggle="modal" data-bs-target="#editRoomModal">Редактировать номер</button>
+    <button class="btn btn-danger" id="deleteRoomBtn">Удалить номер</button>
+</div>
+
+<!-- Модальное окно редактирования -->
+<div class="modal fade" id="editRoomModal" tabindex="-1">
+    <div class="modal-dialog">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title">Редактировать номер</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body">
+                <form id="editRoomForm">
+                    <div class="mb-3"><label>Название</label><input type="text" id="editName" class="form-control" required></div>
+                    <div class="mb-3"><label>Описание</label><textarea id="editDescription" class="form-control" rows="3" required></textarea></div>
+                    <div class="mb-3"><label>Цена за сутки</label><input type="number" id="editPrice" class="form-control" step="0.01" required></div>
+                    <div id="editError" class="text-danger mb-2"></div>
+                    <button type="submit" class="btn btn-primary">Сохранить</button>
+                </form>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+    const roomId = window.location.pathname.split('/')[2];
+    const token = localStorage.getItem('access_token');
+    const isAdmin = localStorage.getItem('is_admin') === 'true';
+    let roomData = null;
+
+    async function loadRoom() {
+        const res = await fetch(`/project/rooms/${roomId}/`);
+        roomData = await res.json();
+        document.getElementById('roomDetail').innerHTML = `
+            <h1>${escapeHtml(roomData.name)}</h1>
+            <p>${escapeHtml(roomData.description)}</p>
+            <p><strong>Цена за сутки: ${roomData.price_per_night} руб.</strong></p>
+        `;
+        if (token) document.getElementById('bookingForm').style.display = 'block';
+        if (isAdmin) {
+            document.getElementById('adminRoomActions').style.display = 'block';
+            // Заполняем форму редактирования
+            document.getElementById('editName').value = roomData.name;
+            document.getElementById('editDescription').value = roomData.description;
+            document.getElementById('editPrice').value = roomData.price_per_night;
+        }
+    }
+
+    function escapeHtml(str) {
+        if (!str) return '';
+        return str.replace(/[&<>]/g, function(m) {
+            if (m === '&') return '&amp;';
+            if (m === '<') return '&lt;';
+            if (m === '>') return '&gt;';
+            return m;
+        });
+    }
+
+    // Редактирование
+    document.getElementById('editRoomForm').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const name = document.getElementById('editName').value;
+        const description = document.getElementById('editDescription').value;
+        const price = document.getElementById('editPrice').value;
+        try {
+            const res = await fetch(`/project/rooms/${roomId}/`, {
+                method: 'PUT',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'Authorization': `Bearer ${token}`
+                },
+                body: JSON.stringify({name, description, price_per_night: price})
+            });
+            if (res.ok) {
+                const modal = bootstrap.Modal.getInstance(document.getElementById('editRoomModal'));
+                modal.hide();
+                loadRoom();  // обновить отображение
+            } else {
+                const err = await res.json();
+                document.getElementById('editError').innerText = JSON.stringify(err);
+            }
+        } catch (err) {
+            document.getElementById('editError').innerText = 'Ошибка соединения';
+        }
+    });
+
+    // Удаление
+    document.getElementById('deleteRoomBtn').addEventListener('click', async () => {
+        if (confirm('Вы уверены, что хотите удалить этот номер? Все связанные бронирования будут удалены каскадно.')) {
+            const res = await fetch(`/project/rooms/${roomId}/`, {
+                method: 'DELETE',
+                headers: {'Authorization': `Bearer ${token}`}
+            });
+            if (res.ok) {
+                alert('Номер удалён');
+                window.location.href = '/';
+            } else {
+                alert('Ошибка удаления');
+            }
+        }
+    });
+
+    // Бронирование (как было ранее)
+    let roomPrice = roomData ? roomData.price_per_night : 0;
+
+    function calculatePrice() {
+        const start = document.getElementById('start_date').value;
+        const end = document.getElementById('end_date').value;
+        if (start && end && start < end && roomPrice) {
+            const days = (new Date(end) - new Date(start)) / (1000*3600*24);
+            const total = days * roomPrice;
+            document.getElementById('price_preview').value = total.toFixed(2) + ' руб.';
+        } else {
+            document.getElementById('price_preview').value = '';
+        }
+    }
+
+    document.getElementById('start_date').addEventListener('change', calculatePrice);
+    document.getElementById('end_date').addEventListener('change', calculatePrice);
+
+    document.getElementById('bookingFormElem').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const start = document.getElementById('start_date').value;
+        const end = document.getElementById('end_date').value;
+        try {
+            const response = await fetch('/project/bookings/', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'Authorization': `Bearer ${token}`
+                },
+                body: JSON.stringify({room: roomId, start_date: start, end_date: end})
+            });
+            if (response.ok) {
+                alert('Номер забронирован!');
+                window.location.href = '/my-bookings/';
+            } else {
+                const err = await response.json();
+                document.getElementById('bookError').innerText = JSON.stringify(err);
+            }
+        } catch (err) {
+            document.getElementById('bookError').innerText = 'Ошибка соединения';
+        }
+    });
+
+    loadRoom();
+</script>
+{% endblock %}
